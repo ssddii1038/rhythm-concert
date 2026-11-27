@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>리듬 반주 만들기 · 교사용</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>🧑‍🏫 「뭉게구름」 리듬 콘서트 · 교사용</h1>
+    <span class="badge" id="mode"></span>
+  </header>
+
+  <main>
+    <!-- 반주 -->
+    <section class="card">
+      <h2>🎧 반주</h2>
+      <div class="two-col">
+        <div>
+          <div class="video-wrap"><div id="yt"></div></div>
+          <audio id="audio" controls style="width:100%;max-width:560px;margin-top:8px;display:none"></audio>
+          <p class="hint" id="backingMsg"></p>
+        </div>
+        <div>
+          <div class="row">
+            <input type="text" id="ytUrl" placeholder="유튜브 링크" style="flex:1;min-width:200px" />
+            <button id="ytLoad">불러오기</button>
+          </div>
+          <div class="row">
+            <span class="label">또는</span>
+            <button id="fileBtn">📁 반주 파일 열기</button>
+            <input type="file" id="file" accept="audio/*,video/*" style="display:none" />
+          </div>
+          <div class="row">
+            <span class="label">빠르기(BPM)</span>
+            <input type="number" id="bpm" min="40" max="200" step="0.5" />
+            <button id="tap">👆 박에 맞춰 두드리기</button>
+          </div>
+          <div class="row">
+            <span class="label">1마디 시작(초)</span>
+            <input type="number" id="offset" min="0" step="0.05" />
+            <button id="setOffset">⏱ 지금 위치를 1마디로</button>
+          </div>
+          <div class="row">
+            <button id="checkBeat">🔈 박 맞추기 확인</button>
+            <button id="stopAll1">■ 멈춤</button>
+          </div>
+          <p class="hint">반주를 들으며 ‘박에 맞춰 두드리기’를 6번 이상 누르면 빠르기가 잡혀요. 노래 첫 박에서 ‘지금 위치를 1마디로’를 누르면 리듬 시작이 맞춰져요. ‘박 맞추기 확인’으로 반주와 박이 맞는지 들어 보세요.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 도입 예시 -->
+    <section class="card">
+      <h2>🌥 도입: 어울리는 반주를 찾아라</h2>
+      <div class="row">
+        <button class="big" id="exA">▶ 반주 A (반주와 함께)</button>
+        <button class="big" id="exB">▶ 반주 B (반주와 함께)</button>
+        <button id="exAonly">A 리듬만</button>
+        <button id="exBonly">B 리듬만</button>
+        <button id="stopAll2">■ 멈춤</button>
+      </div>
+      <p class="hint">A: 큰북으로 무겁고 느리게(2분음표) · B: 탬버린으로 경쾌하게(8분·4분음표). 어떤 반주가 노래와 어울리는지 이야기 나누어요.</p>
+    </section>
+
+    <!-- 제출 현황 -->
+    <section class="card">
+      <h2>📥 모둠별 리듬 반주 <span class="hint" style="margin:0" id="lastSync"></span></h2>
+      <div class="groups" id="groups"></div>
+    </section>
+
+    <!-- 콘서트 -->
+    <section class="card">
+      <h2>🎤 우리 반 「뭉게구름」 콘서트</h2>
+      <div class="concert-order" id="order"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary big" id="concertB">▶ 콘서트 (반주와 함께)</button>
+        <button class="big" id="concertR">▶ 콘서트 (리듬만)</button>
+        <button class="big" id="stopAll3">■ 멈춤</button>
+      </div>
+      <p class="hint">모둠별 4마디 리듬이 차례로 이어지고, 마지막에는 모든 모둠이 함께 연주해요. 반주와 함께 재생하면 반주가 끝날 때까지 함께 연주가 이어져요.</p>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <button id="refresh">🔄 새로 고침</button>
+        <button id="reset">🗑 제출 모두 지우기</button>
+      </div>
+    </section>
+  </main>
+  <div class="toast" id="toast"></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script>
+  (function () {
+    "use strict";
+    const R = window.Rhythm, S = R.Store, CFG = R.CFG;
+    const $ = (id) => document.getElementById(id);
+    const G = CFG.GROUPS || 6;
+    const SAVE = "rhythmApp.teacher";
+    let set = { bpm: 100, offset: 0, url: CFG.YOUTUBE_URL || "" };
+    try { Object.assign(set, JSON.parse(localStorage.getItem(SAVE)) || {}); } catch (e) {}
+    const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(set)); } catch (e) {} };
+
+    function toast(msg) {
+      const t = $("toast"); t.textContent = msg; t.classList.add("show");
+      clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 2400);
+    }
+    $("mode").textContent = S.mode === "remote" ? "실시간 연결" : "한 기기 모드";
+    $("mode").classList.toggle("ok", S.mode === "remote");
+    $("bpm").value = set.bpm; $("offset").value = set.offset; $("ytUrl").value = set.url;
+
+    // ───────── 반주 (유튜브 / 파일) ─────────
+    let yt = null, ytReady = false, source = "yt";
+    const audio = $("audio");
+    const Backing = {
+      ready() { return source === "yt" ? ytReady : !!audio.src; },
+      time() { return source === "yt" ? (ytReady ? yt.getCurrentTime() : 0) : audio.currentTime; },
+      playing() { return source === "yt" ? (ytReady && yt.getPlayerState() === 1) : (!audio.paused && !audio.ended); },
+      ended() { return source === "yt" ? (ytReady && yt.getPlayerState() === 0) : audio.ended; },
+      play() { source === "yt" ? yt && yt.playVideo() : audio.play(); },
+      pause() { if (source === "yt") { if (ytReady) yt.pauseVideo(); } else audio.pause(); },
+      seek(t) { source === "yt" ? yt && yt.seekTo(t, true) : (audio.currentTime = t); },
+    };
+
+    function videoId(url) {
+      const m = String(url).match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
+      return m ? m[1] : null;
+    }
+    function msg(t) { $("backingMsg").textContent = t; }
+
+    function loadYT() {
+      const id = videoId($("ytUrl").value);
+      if (!id) { msg("유튜브 링크를 확인해 주세요."); return; }
+      set.url = $("ytUrl").value; persist();
+      source = "yt"; audio.style.display = "none"; audio.pause();
+      if (yt && ytReady) { yt.cueVideoById(id); msg("영상을 불러왔어요."); return; }
+      window.onYouTubeIframeAPIReady = () => {
+        yt = new YT.Player("yt", {
+          videoId: id,
+          playerVars: { rel: 0, playsinline: 1, modestbranding: 1 },
+          events: {
+            onReady: () => { ytReady = true; msg("유튜브 반주를 불러왔어요."); },
+            onError: (e) => {
+              ytReady = false;
+              msg(e.data === 101 || e.data === 150
+                ? "이 영상은 다른 사이트에서 재생할 수 없도록 막혀 있어요. ‘반주 파일 열기’를 사용해 주세요."
+                : "영상을 불러오지 못했어요 (오류 " + e.data + "). ‘반주 파일 열기’를 사용해 주세요.");
+            },
+          },
+        });
+      };
+      if (!window.YT || !window.YT.Player) {
+        const s = document.createElement("script");
+        s.src = "https://www.youtube.com/iframe_api";
+        s.onerror = () => msg("유튜브에 연결하지 못했어요. 인터넷 연결을 확인하거나 ‘반주 파일 열기’를 사용해 주세요.");
+        document.head.appendChild(s);
+      } else window.onYouTubeIframeAPIReady();
+    }
+    $("ytLoad").onclick = loadYT;
+    $("fileBtn").onclick = () => $("file").click();
+    $("file").onchange = () => {
+      const f = $("file").files[0]; if (!f) return;
+      if (ytReady) yt.pauseVideo();
+      audio.src = URL.createObjectURL(f); audio.style.display = "block";
+      source = "file"; msg("파일 반주: " + f.name);
+    };
+
+    $("bpm").onchange = () => { set.bpm = Math.min(200, Math.max(40, +$("bpm").value || 100)); $("bpm").value = set.bpm; persist(); };
+    $("offset").onchange = () => { set.offset = Math.max(0, +$("offset").value || 0); persist(); };
+    $("setOffset").onclick = () => {
+      if (!Backing.ready()) return toast("반주를 먼저 불러와 주세요.");
+      set.offset = Math.round(Backing.time() * 100) / 100; $("offset").value = set.offset; persist();
+      toast("1마디 시작: " + set.offset + "초");
+    };
+    let taps = [];
+    $("tap").onclick = () => {
+      const t = performance.now();
+      if (taps.length && t - taps[taps.length - 1] > 2000) taps = [];
+      taps.push(t);
+      if (taps.length >= 4) {
+        const iv = []; for (let i = 1; i < taps.length; i++) iv.push(taps[i] - taps[i - 1]);
+        const bpm = Math.round(60000 / (iv.reduce((a, b) => a + b, 0) / iv.length) * 2) / 2;
+        set.bpm = bpm; $("bpm").value = bpm; persist();
+        $("tap").textContent = "👆 " + bpm + " BPM (" + taps.length + "번)";
+      } else $("tap").textContent = "👆 " + taps.length + "번 째…";
+    };
+
+    // ───────── 재생 ─────────
+    let player = null, onStopHook = null;
+    function stopAll() {
+      if (player) { player.stop(); player = null; }
+      Backing.pause();
+      if (onStopHook) { onStopHook(); onStopHook = null; }
+    }
+    ["stopAll1", "stopAll2", "stopAll3"].forEach((id) => ($(id).onclick = stopAll));
+
+    function withBacking(timeline, onStep, onStop) {
+      if (!Backing.ready()) { toast("반주를 먼저 불러와 주세요. 지금은 리듬만 재생할게요."); return alone(timeline, onStep, onStop); }
+      stopAll();
+      R.ac();
+      Backing.seek(Math.max(0, set.offset - 1.5));
+      Backing.play();
+      onStopHook = onStop || null;
+      player = R.createScheduler({
+        bpm: set.bpm,
+        getMusicalTime: () => (Backing.playing() ? Backing.time() - set.offset : null),
+        timeline: (b) => (Backing.ended() ? null : timeline(b, true)),
+        onStep,
+        onEnd: () => { player = null; if (onStopHook) { onStopHook(); onStopHook = null; } },
+      });
+    }
+    function alone(timeline, onStep, onStop) {
+      stopAll();
+      onStopHook = onStop || null;
+      player = R.playAlone({
+        bpm: set.bpm, timeline: (b) => timeline(b, false), onStep,
+        onEnd: () => { player = null; if (onStopHook) { onStopHook(); onStopHook = null; } },
+      });
+    }
+
+    $("checkBeat").onclick = () => withBacking((b) => [{ cells: "10101010", inst: b % 4 === 0 ? "clickHi" : "click", vol: 1 }]);
+
+    // 도입 예시
+    const EX_A = { bars: ["10001000", "10001000", "10001000", "10001000"], inst: "drum" };
+    const EX_B = { bars: ["11101110", "11101110", "11101110", "10101010"], inst: "tambourine" };
+    const exTimeline = (ex) => (b, withSong) => (!withSong && b >= 8 ? null : [{ cells: ex.bars[b % 4], inst: ex.inst, vol: 1 }]);
+    $("exA").onclick = () => withBacking(exTimeline(EX_A));
+    $("exB").onclick = () => withBacking(exTimeline(EX_B));
+    $("exAonly").onclick = () => alone(exTimeline(EX_A));
+    $("exBonly").onclick = () => alone(exTimeline(EX_B));
+
+    // ───────── 제출 현황 ─────────
+    let data = {}, lastJSON = "";
+    function tracksOf(g) { return R.groupBars(data[String(g)]); }
+
+    function barsHTML(gb, cls) {
+      let h = `<div class="bars">`;
+      gb.bars.forEach((cells, bi) => {
+        h += `<div class="bar ${cls}"><div class="bar-title"><span>${bi + 1}마디</span><span>${R.INSTRUMENTS[gb.insts[bi]] ? R.INSTRUMENTS[gb.insts[bi]].icon : ""}</span></div><div class="cells">`;
+        for (let s = 0; s < 8; s++) h += `<span class="cell${s % 2 === 0 ? " beat" : ""}${cells[s] === "1" ? " on" : ""}" data-bar="${bi}" data-step="${s}"></span>`;
+        h += `</div>${R.barSVG(cells, { width: 120 })}</div>`;
+      });
+      return h + `</div>`;
+    }
+
+    function renderGroups() {
+      const box = $("groups"); box.innerHTML = "";
+      for (let g = 1; g <= G; g++) {
+        const gd = data[String(g)] || { pairs: {} };
+        const gb = tracksOf(g);
+        const card = document.createElement("div");
+        card.className = "group"; card.id = "g" + g;
+        const pa = gd.pairs && gd.pairs["가"], pb = gd.pairs && gd.pairs["나"];
+        card.innerHTML = `<h3><span>${g}모둠</span><span class="chips">
+          <span class="chip ${pa ? "ok" : ""}">가 짝 ${pa ? "✓" : "…"}</span>
+          <span class="chip ${pb ? "ok" : ""}">나 짝 ${pb ? "✓" : "…"}</span>
+          <span class="chip ${gd.submitted ? "ok" : ""}">제출 ${gd.submitted ? "✓" : "…"}</span></span></h3>`;
+        if (gb) {
+          const m = document.createElement("div"); m.className = "mini";
+          m.innerHTML = barsHTML(gb, "view g" + g);
+          card.appendChild(m);
+          const row = document.createElement("div"); row.className = "row"; row.style.marginTop = "8px";
+          const b1 = document.createElement("button"); b1.textContent = "▶ 리듬만";
+          const b2 = document.createElement("button"); b2.textContent = "▶ 반주와 함께";
+          const tl = (b, withSong) => {
+            const t = tracksOf(g); if (!t) return null;
+            if (!withSong && b >= 8) return null;
+            return [{ cells: t.bars[b % 4], inst: t.insts[b % 4], vol: 1 }];
+          };
+          const step = (b, s) => markCell("g" + g, b % 4, s);
+          const on = () => card.classList.add("playing"), off = () => { card.classList.remove("playing"); clearMarks(); };
+          b1.onclick = () => { alone(tl, step, off); on(); };
+          b2.onclick = () => { withBacking(tl, step, off); on(); };
+          row.append(b1, b2); card.appendChild(row);
+        } else {
+          card.insertAdjacentHTML("beforeend", `<div class="empty">아직 저장된 리듬이 없어요.</div>`);
+        }
+        box.appendChild(card);
+      }
+      renderOrder();
+    }
+
+    let marked = [];
+    function clearMarks() { marked.forEach((c) => c.classList.remove("now")); marked = []; }
+    function markCell(gcls, bar, step) {
+      clearMarks();
+      document.querySelectorAll(`.bar.${gcls} .cell[data-bar="${bar}"][data-step="${step}"]`).forEach((c) => { c.classList.add("now"); marked.push(c); });
+    }
+
+    // ───────── 콘서트 ─────────
+    function concertOrder() { const o = []; for (let g = 1; g <= G; g++) if (tracksOf(g)) o.push(g); return o; }
+    function renderOrder(nowIdx) {
+      const o = concertOrder();
+      const box = $("order");
+      if (!o.length) { box.innerHTML = `<span class="empty">제출된 리듬이 생기면 콘서트 순서가 나타나요.</span>`; return; }
+      box.innerHTML = o.map((g, i) => `<span class="step ${nowIdx === i ? "now" : ""}">${g}모둠</span><span>→</span>`).join("") +
+        `<span class="step ${nowIdx === o.length ? "now" : ""}">모두 함께 ☁️</span>`;
+    }
+    function concert(withSong) {
+      const o = concertOrder();
+      if (!o.length) return toast("아직 제출된 리듬이 없어요.");
+      const tl = (b, ws) => {
+        const seg = Math.floor(b / 4), bi = b % 4;
+        if (seg < o.length) { const t = tracksOf(o[seg]); return t ? [{ cells: t.bars[bi], inst: t.insts[bi], vol: 1 }] : []; }
+        if (!ws && seg > o.length) return null;
+        return o.map((g) => { const t = tracksOf(g); return t ? { cells: t.bars[bi], inst: t.insts[bi], vol: 0.55 } : null; }).filter(Boolean);
+      };
+      let lastSeg = -1;
+      const step = (b, s) => {
+        const seg = Math.min(Math.floor(b / 4), o.length);
+        if (seg !== lastSeg) {
+          lastSeg = seg; renderOrder(seg);
+          document.querySelectorAll(".group").forEach((c) => c.classList.remove("playing"));
+          (seg < o.length ? [o[seg]] : o).forEach((g) => $("g" + g) && $("g" + g).classList.add("playing"));
+        }
+        clearMarks();
+        (seg < o.length ? [o[seg]] : o).forEach((g) => {
+          document.querySelectorAll(`.bar.g${g} .cell[data-bar="${b % 4}"][data-step="${s}"]`).forEach((c) => { c.classList.add("now"); marked.push(c); });
+        });
+      };
+      const off = () => { renderOrder(); clearMarks(); document.querySelectorAll(".group").forEach((c) => c.classList.remove("playing")); };
+      withSong ? withBacking(tl, step, off) : alone(tl, step, off);
+    }
+    $("concertB").onclick = () => concert(true);
+    $("concertR").onclick = () => concert(false);
+
+    // ───────── 동기화 ─────────
+    async function sync() {
+      try {
+        const d = await S.list();
+        const j = JSON.stringify(d);
+        $("lastSync").textContent = "· " + new Date().toLocaleTimeString("ko-KR") + " 확인";
+        if (j !== lastJSON) { lastJSON = j; data = d; if (!player) renderGroups(); else pendingRender = true; }
+      } catch (e) { $("lastSync").textContent = "· 연결 확인 중…"; }
+    }
+    let pendingRender = false;
+    setInterval(() => { if (!player && pendingRender) { pendingRender = false; renderGroups(); } }, 500);
+    setInterval(sync, 2500);
+    S.onChange(sync);
+    $("refresh").onclick = sync;
+    $("reset").onclick = async () => {
+      if (!window.confirm("모든 모둠의 저장·제출 기록을 지울까요?")) return;
+      try { await S.send({ action: "reset", group: 0 }); toast("모두 지웠어요."); sync(); }
+      catch (e) { toast("지우지 못했어요."); }
+    };
+
+    renderGroups();
+    sync();
+    loadYT();
+  })();
+  </script>
+</body>
+</html>

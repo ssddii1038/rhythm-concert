@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>리듬 반주 만들기 · 학생용</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>🎵 리듬 반주 만들기</h1>
+    <span class="badge" id="who">모둠과 짝을 골라요</span>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>① 모둠과 짝 고르기</h2>
+      <div class="row"><span class="label">모둠</span><span id="groupBtns" class="row"></span></div>
+      <div class="row"><span class="label">짝</span>
+        <button data-pair="가">가 짝 (1~2마디)</button>
+        <button data-pair="나">나 짝 (3~4마디)</button>
+      </div>
+      <p class="hint">가 짝은 1~2마디, 나 짝은 3~4마디를 만들어요. 두 짝의 리듬을 이어 모둠의 4마디 리듬 반주를 완성해요.</p>
+    </section>
+
+    <section class="card" id="makeCard">
+      <h2>② 리듬 만들기 <span class="hint" style="margin:0">칸을 누르면 소리가 들어가요</span></h2>
+      <div class="row">
+        <span class="label">악기</span><span id="instBtns" class="row"></span>
+      </div>
+      <div class="row">
+        <button id="fillQ">4분음표로 채우기</button>
+        <button id="clear">지우기</button>
+        <span class="label" style="margin-left:8px">빠르기</span>
+        <input type="number" id="bpm" min="50" max="160" value="100" />
+        <button id="metro">일정박 켜기</button>
+      </div>
+      <div style="margin-top:14px" id="barsBox"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="primary big" id="playMine">▶ 내 리듬 듣기</button>
+        <button class="big" id="playGroup">▶ 모둠 4마디 듣기</button>
+        <button class="big" id="stop">■ 멈춤</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>③ 저장하고 제출하기</h2>
+      <div class="row">
+        <button class="big" id="savePair">💾 우리 짝 리듬 저장</button>
+        <button class="big" id="refresh">🔄 다른 짝 리듬 불러오기</button>
+        <button class="primary big" id="submit">📤 모둠 4마디 제출</button>
+      </div>
+      <p class="hint" id="status">짝 리듬을 저장하면 같은 모둠의 다른 짝 화면에 보여요. 두 짝의 리듬을 함께 들어 보고 어울리면 제출해요.</p>
+    </section>
+  </main>
+  <div class="toast" id="toast"></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script>
+  (function () {
+    "use strict";
+    const R = window.Rhythm, S = R.Store;
+    const $ = (id) => document.getElementById(id);
+    const SAVE = "rhythmApp.student";
+
+    let st = { group: null, pair: null, cells: "0".repeat(16), inst: "clap", bpm: 100, metro: false };
+    try { Object.assign(st, JSON.parse(localStorage.getItem(SAVE)) || {}); } catch (e) {}
+    let partner = null; // {cells, inst}
+    let player = null;
+    let nowCell = null;
+
+    function persist() { try { localStorage.setItem(SAVE, JSON.stringify(st)); } catch (e) {} }
+    function toast(msg) {
+      const t = $("toast"); t.textContent = msg; t.classList.add("show");
+      clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 2200);
+    }
+
+    // 모둠 버튼
+    const G = R.CFG.GROUPS || 6;
+    for (let g = 1; g <= G; g++) {
+      const b = document.createElement("button");
+      b.textContent = g + "모둠"; b.dataset.group = g;
+      b.onclick = () => { st.group = g; persist(); partner = null; render(); loadPartner(); };
+      $("groupBtns").appendChild(b);
+    }
+    document.querySelectorAll("[data-pair]").forEach((b) => {
+      b.onclick = () => { st.pair = b.dataset.pair; persist(); partner = null; render(); loadPartner(); };
+    });
+    // 악기 버튼
+    Object.keys(R.INSTRUMENTS).forEach((k) => {
+      const b = document.createElement("button");
+      b.textContent = R.INSTRUMENTS[k].icon + " " + R.INSTRUMENTS[k].name;
+      b.dataset.inst = k;
+      b.onclick = () => { st.inst = k; persist(); R.playInst(k, R.ac().currentTime); render(); };
+      $("instBtns").appendChild(b);
+    });
+
+    const myIdx = () => (st.pair === "나" ? [2, 3] : [0, 1]);
+    function allBars() {
+      const p = partner ? partner.cells : "0".repeat(16);
+      const mine = [st.cells.slice(0, 8), st.cells.slice(8, 16)];
+      const other = [p.slice(0, 8), p.slice(8, 16)];
+      return st.pair === "나" ? [other[0], other[1], mine[0], mine[1]] : [mine[0], mine[1], other[0], other[1]];
+    }
+    function allInsts() {
+      const pi = partner ? partner.inst : st.inst;
+      return st.pair === "나" ? [pi, pi, st.inst, st.inst] : [st.inst, st.inst, pi, pi];
+    }
+
+    function render() {
+      document.querySelectorAll("[data-group]").forEach((b) => b.classList.toggle("sel", +b.dataset.group === st.group));
+      document.querySelectorAll("[data-pair]").forEach((b) => b.classList.toggle("sel", b.dataset.pair === st.pair));
+      document.querySelectorAll("[data-inst]").forEach((b) => b.classList.toggle("sel", b.dataset.inst === st.inst));
+      $("bpm").value = st.bpm;
+      $("metro").textContent = st.metro ? "일정박 끄기" : "일정박 켜기";
+      $("metro").classList.toggle("sel", st.metro);
+      const ready = st.group && st.pair;
+      $("who").textContent = ready ? `${st.group}모둠 · ${st.pair} 짝` : "모둠과 짝을 골라요";
+      $("who").classList.toggle("ok", !!ready);
+      ["makeCard"].forEach((id) => { $(id).style.opacity = ready ? 1 : 0.45; $(id).style.pointerEvents = ready ? "auto" : "none"; });
+
+      const bars = allBars(), mine = myIdx();
+      const box = $("barsBox"); box.innerHTML = "";
+      const wrap = document.createElement("div"); wrap.className = "bars";
+      bars.forEach((cells, bi) => {
+        const isMine = mine.includes(bi);
+        const bar = document.createElement("div");
+        bar.className = "bar " + (isMine ? "mine" : "partner");
+        const title = document.createElement("div"); title.className = "bar-title";
+        const pi = allInsts()[bi];
+        title.innerHTML = `<span>${bi + 1}마디</span><span>${isMine ? "우리 짝" : (partner ? "다른 짝 " + R.INSTRUMENTS[pi].icon : "다른 짝 (저장 전)")}</span>`;
+        bar.appendChild(title);
+        const grid = document.createElement("div"); grid.className = "cells";
+        for (let s = 0; s < 8; s++) {
+          const c = document.createElement("button");
+          c.className = "cell" + (s % 2 === 0 ? " beat" : "") + (cells[s] === "1" ? " on" : "");
+          c.dataset.bar = bi; c.dataset.step = s;
+          c.setAttribute("aria-label", `${bi + 1}마디 ${s + 1}번째 칸`);
+          if (isMine) c.onclick = () => toggle(bi, s);
+          else c.disabled = true;
+          grid.appendChild(c);
+        }
+        bar.appendChild(grid);
+        const beats = document.createElement("div"); beats.className = "beats";
+        beats.innerHTML = ["1", "", "2", "", "3", "", "4", ""].map((x) => `<span>${x}</span>`).join("");
+        bar.appendChild(beats);
+        bar.insertAdjacentHTML("beforeend", R.barSVG(cells));
+        wrap.appendChild(bar);
+      });
+      box.appendChild(wrap);
+    }
+
+    function toggle(bi, s) {
+      const local = myIdx().indexOf(bi);
+      const i = local * 8 + s;
+      const arr = st.cells.split("");
+      arr[i] = arr[i] === "1" ? "0" : "1";
+      st.cells = arr.join(""); persist();
+      if (arr[i] === "1") R.playInst(st.inst, R.ac().currentTime);
+      render();
+    }
+
+    function highlight(bar, step) {
+      if (nowCell) nowCell.classList.remove("now");
+      nowCell = document.querySelector(`.cell[data-bar="${bar}"][data-step="${step}"]`);
+      if (nowCell) nowCell.classList.add("now");
+    }
+    function stopAll() {
+      const was = !!player;
+      if (player) { player.stop(); player = null; }
+      if (nowCell) nowCell.classList.remove("now");
+      if (was) render();
+    }
+
+    $("fillQ").onclick = () => { st.cells = "1010101010101010"; persist(); render(); };
+    $("clear").onclick = () => { st.cells = "0".repeat(16); persist(); render(); };
+    $("bpm").onchange = () => { st.bpm = Math.min(160, Math.max(50, +$("bpm").value || 100)); persist(); render(); };
+    $("metro").onclick = () => { st.metro = !st.metro; persist(); render(); };
+
+    function play(onlyMine) {
+      stopAll();
+      const bars = allBars(), insts = allInsts(), mine = myIdx();
+      const order = onlyMine ? mine : [0, 1, 2, 3];
+      player = R.playAlone({
+        bpm: st.bpm,
+        timeline: (b) => {
+          const bi = order[b % order.length];
+          const tr = [{ cells: bars[bi], inst: insts[bi], vol: 1 }];
+          if (st.metro) tr.push(R.metronomeTrack);
+          tr.barIndex = bi;
+          return b >= order.length * 4 ? null : tr; // 4번 반복
+        },
+        onStep: (b, s) => highlight(order[b % order.length], s),
+        onEnd: () => { if (nowCell) nowCell.classList.remove("now"); player = null; },
+      });
+    }
+    $("playMine").onclick = () => play(true);
+    $("playGroup").onclick = () => play(false);
+    $("stop").onclick = stopAll;
+
+    async function loadPartner(silent) {
+      if (!st.group || !st.pair) return;
+      try {
+        const all = await S.list();
+        const gd = all[String(st.group)];
+        const other = st.pair === "가" ? "나" : "가";
+        const p = gd && gd.pairs && gd.pairs[other];
+        const next = p ? { cells: p.cells, inst: p.inst } : null;
+        const changed = JSON.stringify(next) !== JSON.stringify(partner);
+        partner = next;
+        if (changed && !player) render();
+        if (!silent) toast(partner ? "다른 짝의 리듬을 불러왔어요." : "다른 짝이 아직 저장하지 않았어요.");
+      } catch (e) { if (!silent) toast("불러오지 못했어요. 인터넷 연결을 확인해 주세요."); }
+    }
+    $("refresh").onclick = () => loadPartner(false);
+
+    $("savePair").onclick = async () => {
+      if (!st.group || !st.pair) return toast("모둠과 짝을 먼저 골라요.");
+      if (!/1/.test(st.cells)) return toast("리듬을 먼저 만들어요.");
+      try {
+        $("savePair").disabled = true;
+        await S.send({ action: "savePair", group: st.group, pair: st.pair, cells: st.cells, inst: st.inst });
+        toast("우리 짝 리듬을 저장했어요!");
+        $("status").textContent = `${st.group}모둠 ${st.pair} 짝 리듬 저장 완료 (${new Date().toLocaleTimeString("ko-KR")})`;
+      } catch (e) { toast("저장하지 못했어요. 다시 눌러 주세요."); }
+      finally { $("savePair").disabled = false; }
+    };
+
+    $("submit").onclick = async () => {
+      if (!st.group || !st.pair) return toast("모둠과 짝을 먼저 골라요.");
+      await loadPartner(true);
+      if (!partner) return toast("다른 짝의 리듬이 아직 없어요. 다른 짝이 저장한 뒤 제출해요.");
+      try {
+        $("submit").disabled = true;
+        await S.send({ action: "savePair", group: st.group, pair: st.pair, cells: st.cells, inst: st.inst });
+        await S.send({ action: "submit", group: st.group, bars: allBars(), insts: allInsts() });
+        toast("모둠 리듬 반주를 제출했어요! 🎉");
+        $("status").textContent = `${st.group}모둠 4마디 리듬 반주 제출 완료 (${new Date().toLocaleTimeString("ko-KR")}) — 고쳐서 다시 제출해도 돼요.`;
+      } catch (e) { toast("제출하지 못했어요. 다시 눌러 주세요."); }
+      finally { $("submit").disabled = false; }
+    };
+
+    S.onChange(() => loadPartner(true));
+    setInterval(() => loadPartner(true), 6000);
+    render();
+    loadPartner(true);
+  })();
+  </script>
+</body>
+</html>
