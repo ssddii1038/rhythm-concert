@@ -296,17 +296,16 @@
       const o = concertOrder();
       const box = $("order");
       if (!o.length) { box.innerHTML = `<span class="empty">제출된 리듬이 생기면 콘서트 순서가 나타나요.</span>`; return; }
-      box.innerHTML = o.map((g, i) => `<span class="step ${nowIdx === i ? "now" : ""}">${g}모둠</span><span>→</span>`).join("") +
-        `<span class="step ${nowIdx === o.length ? "now" : ""}">모두 함께 ☁️</span>`;
+      box.innerHTML = o.map((g, i) => `<span class="step ${nowIdx === i ? "now" : ""}">${g}모둠</span>`).join("<span>→</span>");
     }
     function concert(withSong) {
       const o = concertOrder();
       if (!o.length) return toast("아직 제출된 리듬이 없어요.");
       const tl = (b, ws) => {
         const seg = Math.floor(b / 4), bi = b % 4;
-        if (seg < o.length) { const t = tracksOf(o[seg]); return t ? [{ cells: t.bars[bi], inst: t.insts[bi], vol: 1 }] : []; }
-        if (!ws && seg > o.length) return null;
-        return o.map((g) => { const t = tracksOf(g); return t ? { cells: t.bars[bi], inst: t.insts[bi], vol: 0.55 } : null; }).filter(Boolean);
+        if (seg >= o.length) return null; // 마지막 모둠까지 연주하면 끝 ('모두 함께' 없음)
+        const t = tracksOf(o[seg]);
+        return t ? [{ cells: t.bars[bi], inst: t.insts[bi], vol: 1 }] : [];
       };
       let lastSeg = -1;
       const step = (b, s) => {
